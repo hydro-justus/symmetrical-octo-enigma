@@ -1,0 +1,17 @@
+name: OIDC smoke test
+on: workflow_dispatch
+
+permissions:
+  id-token: write
+  contents: read
+
+jobs:
+  whoami:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-region: us-east-1
+          role-to-assume: arn:aws:iam::692859924055:role/GitHubActions-ECR-EB
+      - run: aws sts get-caller-identity
