@@ -36,4 +36,62 @@ jobs:
           role-to-assume: arn:aws:iam::692859924055:role/GitHubActions-ECR-EB
 
       - name: Login to Amazon ECR
-        uses: aws-a
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Ensure ECR repos exist
+        run: |
+          aws ecr create-repository --repository-name source --region $AWS_REGION >/dev/null 2>&1 || true
+          aws ecr create-repository --repository-name app_httpd --region $AWS_REGION >/dev/null 2>&1 || true
+
+      - name: Build image (SHA tag)
+        run: |
+          IMAGE_TAG=${GITHUB_SHA::7}
+          docker build --build-arg SOURCE_IMAGE=${SOURCE_IMAGE} \
+            -t ${ECR_REGISTRY}/${APP_REPO}:${IMAGE_TAG} .
+          echo "IMAGE_TAG=${IMAGE_TAG}" >> $GITHUB_ENV
+
+      - name: Push image
+        run: docker push ${ECR_REGISTRY}/${APP_REPO}:${IMAGE_TAG}
+
+      # ---- EB Deploy (no hostPort) ----
+      - name: Generate Dockerrun & zip
+        run: |
+          cat > Dockerrun.aws.json <<'JSON'
+          {
+            "AWSEBDockerrunVersion": 2,
+            "containerDefinitions": [
+              {
+                "name": "app",
+                "image": "${ECR_REGISTRY}/${APP_REPO}:${IMAGE_TAG}",
+                "essential": true,
+                "portMappings": [ { "containerPort": 80 } ],
+                "memory": 256
+              }
+            ]
+          }
+          JSON
+          sed -i "s|\${ECR_REGISTRY}|${ECR_REGISTRY}|g" Dockerrun.aws.json
+          sed -i "s|\${APP_REPO}|${APP_REPO}|g" Dockerrun.aws.json
+          sed -i "s|\${IMAGE_TAG}|${IMAGE_TAG}|g" Dockerrun.aws.json
+          zip -r beanstalk-${IMAGE_TAG}.zip Dockerrun.aws.json
+
+      - name: Upload to EB S3
+        run: |
+          EB_BUCKET=elasticbeanstalk-${AWS_REGION}-${ACCOUNT_ID}
+          aws s3 cp beanstalk-${IMAGE_TAG}.zip s3://${EB_BUCKET}/${EB_S3_PREFIX}/
+
+      - name: Create EB application version
+        run: |
+          EB_BUCKET=elasticbeanstalk-${AWS_REGION}-${ACCOUNT_ID}
+          VERSION="build-${IMAGE_TAG}"
+          aws elasticbeanstalk create-application-version \
+            --application-name "${EB_APP}" \
+            --version-label "${VERSION}" \
+            --source-bundle S3Bucket=${EB_BUCKET},S3Key=${EB_S3_PREFIX}/beanstalk-${IMAGE_TAG}.zip
+
+      - name: Deploy to EB environment
+        run: |
+          VERSION="build-${IMAGE_TAG}"
+          aws elasticbeanstalk update-environment \
+            --environment-name "${EB_ENV}" \
+            --version-label "${VERSION}"
