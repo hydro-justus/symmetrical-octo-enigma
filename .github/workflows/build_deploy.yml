@@ -1,10 +1,13 @@
 name: Build & Deploy app_httpd
+
 on:
   push:
+    branches: [ main ]
     paths:
       - "index.html"
       - "Dockerfile"
       - ".github/workflows/**"
+  workflow_dispatch:
 
 permissions:
   id-token: write
@@ -16,8 +19,8 @@ env:
   ECR_REGISTRY: 692859924055.dkr.ecr.us-east-1.amazonaws.com
   APP_REPO: app_httpd
   SOURCE_IMAGE: 692859924055.dkr.ecr.us-east-1.amazonaws.com/source:httpd
-  EB_APP: <YOUR_EB_APP>
-  EB_ENV: <YOUR_EB_ENV>
+  EB_APP: myapp
+  EB_ENV: Myapp-env-1
   EB_S3_PREFIX: appversions
 
 jobs:
@@ -31,22 +34,6 @@ jobs:
         with:
           aws-region: ${{ env.AWS_REGION }}
           role-to-assume: arn:aws:iam::692859924055:role/GitHubActions-ECR-EB
-          role-session-name: gha-oidc
-
-      - name: Ensure ECR repos exist
-        run: |
-          aws ecr create-repository --repository-name source --region ${{ env.AWS_REGION }} >/dev/null 2>&1 || true
-          aws ecr create-repository --repository-name app_httpd --region ${{ env.AWS_REGION }} >/dev/null 2>&1 || true
 
       - name: Login to Amazon ECR
-        uses: aws-actions/amazon-ecr-login@v2
-
-      - name: Build image (SHA tag)
-        run: |
-          IMAGE_TAG=${GITHUB_SHA::7}
-          docker build --build-arg SOURCE_IMAGE=${SOURCE_IMAGE} \
-            -t ${ECR_REGISTRY}/${APP_REPO}:${IMAGE_TAG} .
-          echo "IMAGE_TAG=${IMAGE_TAG}" >> $GITHUB_ENV
-
-      - name: Push image
-        run: docker push ${ECR_REGISTRY}/${APP_REPO}:${IMAGE_TAG}
+        uses: aws-a
