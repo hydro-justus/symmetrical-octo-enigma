@@ -2,7 +2,7 @@ name: Build & Deploy app_httpd
 
 on:
   push:
-    branches: [ main ]
+    branches: [ main ]                     # trust policy pins to main
     paths:
       - "index.html"
       - "Dockerfile"
@@ -53,20 +53,18 @@ jobs:
       - name: Push image
         run: docker push ${ECR_REGISTRY}/${APP_REPO}:${IMAGE_TAG}
 
-      # ---- EB Deploy (no hostPort) ----
-      - name: Generate Dockerrun & zip
+      # ===== EB Deploy using Dockerrun v1 (single-container) =====
+      - name: Generate Dockerrun (v1) & zip
         run: |
           cat > Dockerrun.aws.json <<'JSON'
           {
-            "AWSEBDockerrunVersion": 2,
-            "containerDefinitions": [
-              {
-                "name": "app",
-                "image": "${ECR_REGISTRY}/${APP_REPO}:${IMAGE_TAG}",
-                "essential": true,
-                "portMappings": [ { "containerPort": 80 } ],
-                "memory": 256
-              }
+            "AWSEBDockerrunVersion": "1",
+            "Image": {
+              "Name": "${ECR_REGISTRY}/${APP_REPO}:${IMAGE_TAG}",
+              "Update": "true"
+            },
+            "Ports": [
+              { "ContainerPort": "80" }
             ]
           }
           JSON
